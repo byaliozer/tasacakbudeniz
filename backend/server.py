@@ -1,25 +1,15 @@
 from fastapi import FastAPI, APIRouter, HTTPException
-from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
 import logging
-from pathlib import Path
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
 import uuid
 from datetime import datetime
-import httpx
 import random
-from cachetools import TTLCache
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
-
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+from database import client, db
+import content
+import admin
 
 # Create the main app
 app = FastAPI()
@@ -27,13 +17,6 @@ app = FastAPI()
 # Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
-# Google Sheets Configuration
-SHEET_ID = "1txXN5xN_W4OaLL2FVm6QM5TzbUeb4KMWKWYK55GvOIc"
-EPISODES_GID = "0"
-QUESTIONS_GID = "1459380949"
-
-# Cache with 5 minute TTL
-cache = TTLCache(maxsize=100, ttl=300)
 
 # Configure logging
 logging.basicConfig(
@@ -73,8 +56,8 @@ class QuizResponse(BaseModel):
 
 # Score submission models
 class ScoreSubmit(BaseModel):
-    player_name: str
-    score: int
+    player_name: str = Field(min_length=1, max_length=40)
+    score: int = Field(ge=0, le=1_000_000)
     correct_count: int = 0
     speed_bonus: int = 0
 
@@ -97,201 +80,18 @@ class LeaderboardResponse(BaseModel):
     player_score: Optional[int] = None
     total_players: int = 0
 
-# === GOOGLE SHEETS FUNCTIONS ===
-
-async def fetch_csv_from_sheets(gid: str) -> str:
-    """Fetch CSV data from Google Sheets"""
-    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=csv&gid={gid}"
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as http_client:
-        response = await http_client.get(url)
-        response.raise_for_status()
-        return response.text
-
-def parse_csv(csv_text: str) -> List[Dict[str, str]]:
-    """Parse CSV text into list of dictionaries"""
-    lines = csv_text.strip().split('\n')
-    if len(lines) < 2:
-        return []
-    
-    headers = [h.strip().lower().replace(' ', '_') for h in lines[0].split(',')]
-    rows = []
-    
-    for line in lines[1:]:
-        values = []
-        current = ""
-        in_quotes = False
-        
-        for char in line:
-            if char == '"':
-                in_quotes = not in_quotes
-            elif char == ',' and not in_quotes:
-                values.append(current.strip())
-                current = ""
-            else:
-                current += char
-        values.append(current.strip())
-        
-        if len(values) >= len(headers):
-            row = {headers[i]: values[i] for i in range(len(headers))}
-            rows.append(row)
-    
-    return rows
-
-async def get_episodes_data() -> List[Episode]:
-    """Get episodes from Google Sheets with caching"""
-    cache_key = "episodes"
-    if cache_key in cache:
-        return cache[cache_key]
-    
-    try:
-        csv_text = await fetch_csv_from_sheets(EPISODES_GID)
-        rows = parse_csv(csv_text)
-        
-        logger.info(f"Parsed {len(rows)} episode rows")
-        if rows:
-            logger.info(f"First row keys: {list(rows[0].keys())}")
-        
-        episodes = []
-        for row in rows:
-            try:
-                # Try different column name variations
-                episode_id = int(row.get('episode_id') or row.get('id') or row.get('bölüm_no') or row.get('bolum_no') or 0)
-                episode_name = row.get('episode_name') or row.get('name') or row.get('bölüm_adı') or row.get('bolum_adi') or f"{episode_id}. Bölüm"
-                is_locked = (row.get('is_locked') or row.get('durum') or 'açık').lower() in ['kilitli', 'locked', 'true', '1']
-                description = row.get('description') or row.get('açıklama') or row.get('aciklama') or ''
-                
-                if episode_id > 0:
-                    episode = Episode(
-                        id=episode_id,
-                        name=episode_name,
-                        question_count=25,
-                        is_locked=is_locked,
-                        description=description
-                    )
-                    episodes.append(episode)
-            except Exception as e:
-                logger.warning(f"Error parsing episode row: {e}, row: {row}")
-                continue
-        
-        # Ensure we have at least 14 episodes (fill missing ones)
-        existing_ids = {e.id for e in episodes}
-        for i in range(1, 15):
-            if i not in existing_ids:
-                episodes.append(Episode(
-                    id=i,
-                    name=f"{i}. Bölüm",
-                    question_count=25,
-                    is_locked=False
-                ))
-        
-        episodes.sort(key=lambda e: e.id)
-        cache[cache_key] = episodes  # No limit - show all episodes from sheets
-        return episodes
-    except Exception as e:
-        logger.error(f"Error fetching episodes: {e}")
-        return [Episode(id=i, name=f"{i}. Bölüm", question_count=25) for i in range(1, 15)]
-
-async def get_questions_data() -> Dict[int, List[Dict]]:
-    """Get all questions from Google Sheets with caching"""
-    cache_key = "questions"
-    if cache_key in cache:
-        return cache[cache_key]
-    
-    try:
-        csv_text = await fetch_csv_from_sheets(QUESTIONS_GID)
-        rows = parse_csv(csv_text)
-        
-        logger.info(f"Parsed {len(rows)} question rows")
-        if rows:
-            logger.info(f"First question row keys: {list(rows[0].keys())}")
-        
-        questions_by_episode: Dict[int, List[Dict]] = {}
-        
-        for row in rows:
-            try:
-                # Try different column name variations for episode
-                episode_id = int(
-                    row.get('episode_id') or row.get('episode') or 
-                    row.get('bölüm') or row.get('bolum') or 1
-                )
-                
-                # Try different column names for difficulty and points
-                difficulty_raw = row.get('difficulty') or row.get('zorluk') or 'orta'
-                difficulty = difficulty_raw.lower()
-                if difficulty in ['easy', 'kolay']:
-                    points = 10
-                    difficulty = 'kolay'
-                elif difficulty in ['hard', 'zor']:
-                    points = 50
-                    difficulty = 'zor'
-                else:
-                    points = 20
-                    difficulty = 'orta'
-                
-                # Override with explicit points if provided
-                if row.get('points') or row.get('puan'):
-                    try:
-                        points = int(row.get('points') or row.get('puan'))
-                    except:
-                        pass
-                
-                # Get correct answer - try different column names
-                correct_raw = (
-                    row.get('correct_answer') or row.get('correct') or 
-                    row.get('doğru_cevap') or row.get('dogru_cevap') or 'A'
-                )
-                correct_answer = correct_raw.strip().upper()
-                
-                question = {
-                    'id': row.get('question_id') or row.get('id') or row.get('soru_id') or str(uuid.uuid4()),
-                    'text': row.get('question') or row.get('text') or row.get('soru') or '',
-                    'options': {
-                        'A': row.get('option_a') or row.get('a') or '',
-                        'B': row.get('option_b') or row.get('b') or '',
-                        'C': row.get('option_c') or row.get('c') or '',
-                        'D': row.get('option_d') or row.get('d') or ''
-                    },
-                    'correct_answer': correct_answer,
-                    'difficulty': difficulty,
-                    'points': points,
-                    'episode_id': episode_id
-                }
-                
-                if question['text'] and any(question['options'].values()):
-                    if episode_id not in questions_by_episode:
-                        questions_by_episode[episode_id] = []
-                    questions_by_episode[episode_id].append(question)
-            except Exception as e:
-                logger.warning(f"Error parsing question row: {e}, row: {row}")
-                continue
-        
-        logger.info(f"Loaded questions for episodes: {list(questions_by_episode.keys())}")
-        for ep, qs in questions_by_episode.items():
-            logger.info(f"Episode {ep}: {len(qs)} questions")
-        
-        cache[cache_key] = questions_by_episode
-        return questions_by_episode
-    except Exception as e:
-        logger.error(f"Error fetching questions: {e}")
-        return {}
 
 def transform_question(q: Dict) -> Question:
-    """Transform a raw question dict to Question model with shuffled options"""
-    option_keys = ['A', 'B', 'C', 'D']
-    options_list = [(key, q['options'][key]) for key in option_keys if q['options'].get(key)]
-    random.shuffle(options_list)
-    
-    correct_text = q['options'].get(q['correct_answer'], '')
-    correct_id = 'A'
-    for i, (_, text) in enumerate(options_list):
-        if text == correct_text:
-            correct_id = option_keys[i]
-            break
-    
+    """Shuffle the options and re-letter them A-D, keeping track of the correct one"""
+    option_keys = content.OPTION_KEYS
+    original = [(key, q['options'][key]) for key in option_keys]
+    random.shuffle(original)
+    correct_id = next(option_keys[i] for i, (key, _) in enumerate(original) if key == q['correct_answer'])
+
     return Question(
         id=q['id'],
         text=q['text'],
-        options=[QuestionOption(id=option_keys[i], text=text) for i, (_, text) in enumerate(options_list)],
+        options=[QuestionOption(id=option_keys[i], text=text) for i, (_, text) in enumerate(original)],
         correct_option=correct_id,
         difficulty=q['difficulty'],
         points=q['points']
@@ -305,69 +105,43 @@ async def root():
 
 @api_router.get("/episodes", response_model=List[Episode])
 async def get_episodes():
-    """Get all 14 episodes"""
-    return await get_episodes_data()
+    """Get all episodes (open and locked)"""
+    return await content.get_episodes()
 
-@api_router.get("/quiz/episode/{episode_id}", response_model=QuizResponse)
-async def get_episode_quiz(episode_id: int, count: int = 25):
-    """Get quiz questions for a specific episode (25 questions)"""
-    # Get episodes dynamically from Google Sheets
-    episodes = await get_episodes_data()
-    valid_episode_ids = [e.id for e in episodes if not e.is_locked]
-    
-    if episode_id not in valid_episode_ids:
-        raise HTTPException(status_code=400, detail=f"Geçersiz veya kilitli bölüm ID")
-    
-    questions_data = await get_questions_data()
-    episode_questions = questions_data.get(episode_id, [])
-    
-    if not episode_questions:
-        raise HTTPException(status_code=404, detail="Bu bölüm için soru bulunamadı")
-    
-    # Select up to 25 questions
-    selected = random.sample(episode_questions, min(count, len(episode_questions), 25))
-    
-    quiz_questions = [transform_question(q) for q in selected]
-    max_score = sum(q.points for q in quiz_questions) + (len(quiz_questions) * 5)  # Include speed bonus
-    
-    episodes = await get_episodes_data()
-    episode = next((e for e in episodes if e.id == episode_id), None)
-    
+def build_quiz(questions: List[Dict], episode_id: Optional[int], name: str, mode: str) -> QuizResponse:
+    random.shuffle(questions)
+    quiz_questions = [transform_question(q) for q in questions]
     return QuizResponse(
         episode_id=episode_id,
-        episode_name=episode.name if episode else f"{episode_id}. Bölüm",
+        episode_name=name,
         questions=quiz_questions,
         total_questions=len(quiz_questions),
-        max_possible_score=max_score,
-        mode="episode"
+        max_possible_score=sum(q.points for q in quiz_questions) + (len(quiz_questions) * 5),  # Include speed bonus
+        mode=mode
     )
+
+@api_router.get("/quiz/episode/{episode_id}", response_model=QuizResponse)
+async def get_episode_quiz(episode_id: int):
+    """Get all questions of an open episode, in random order"""
+    episode = await db.episodes.find_one({"id": episode_id, "is_locked": False})
+    if not episode:
+        raise HTTPException(status_code=400, detail="Geçersiz veya kilitli bölüm ID")
+
+    questions = await content.get_questions([episode_id])
+    if not questions:
+        raise HTTPException(status_code=404, detail="Bu bölüm için soru bulunamadı")
+
+    return build_quiz(questions, episode_id, episode["name"], "episode")
 
 @api_router.get("/quiz/mixed", response_model=QuizResponse)
 async def get_mixed_quiz():
-    """Get mixed quiz with all questions from all episodes (endless mode)"""
-    questions_data = await get_questions_data()
-    
-    all_questions = []
-    for episode_questions in questions_data.values():
-        all_questions.extend(episode_questions)
-    
-    if not all_questions:
+    """Get mixed quiz with all questions from all open episodes (endless mode)"""
+    open_ids = [e["id"] async for e in db.episodes.find({"is_locked": False}, {"id": 1})]
+    questions = await content.get_questions(open_ids)
+    if not questions:
         raise HTTPException(status_code=404, detail="Soru bulunamadı")
-    
-    # Shuffle all questions
-    random.shuffle(all_questions)
-    
-    quiz_questions = [transform_question(q) for q in all_questions]
-    max_score = sum(q.points for q in quiz_questions) + (len(quiz_questions) * 5)
-    
-    return QuizResponse(
-        episode_id=None,
-        episode_name="Karışık Mod",
-        questions=quiz_questions,
-        total_questions=len(quiz_questions),
-        max_possible_score=max_score,
-        mode="mixed"
-    )
+
+    return build_quiz(questions, None, "Karışık Mod", "mixed")
 
 # === SCORE & LEADERBOARD ENDPOINTS ===
 
@@ -541,11 +315,7 @@ async def get_general_leaderboard(player_name: Optional[str] = None):
 @api_router.get("/leaderboard/episode/{episode_id}", response_model=LeaderboardResponse)
 async def get_episode_leaderboard(episode_id: int, player_name: Optional[str] = None):
     """Get leaderboard for specific episode"""
-    # Validate episode_id dynamically
-    episodes = await get_episodes_data()
-    valid_episode_ids = [e.id for e in episodes]
-    
-    if episode_id not in valid_episode_ids:
+    if not await db.episodes.find_one({"id": episode_id}):
         raise HTTPException(status_code=400, detail="Geçersiz bölüm ID")
     
     collection = db.episode_scores
@@ -676,6 +446,7 @@ async def legacy_get_leaderboard(episode_id: int, player_name: Optional[str] = N
     }
 
 # Include router and setup CORS
+app.include_router(admin.router)
 app.include_router(api_router)
 
 app.add_middleware(
@@ -689,6 +460,10 @@ app.add_middleware(
 @app.on_event("startup")
 async def startup_db_client():
     logger.info("Starting up - connecting to MongoDB")
+    await db.episodes.create_index("id", unique=True)
+    await db.questions.create_index("episode_id")
+    await content.seed_if_empty()
+    await admin.seed_admin()
     # Create indexes
     await db.episode_scores.create_index([("player_name", 1), ("episode_id", 1)], unique=True)
     await db.episode_scores.create_index([("episode_id", 1), ("score", -1)])

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Taşacak Bu Deniz - Yönetici</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #1a1a2e; color: #fff; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 8px 0 20px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  .card { background: #2d2d44; border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  label { display: block; font-size: 13px; color: #aaa; margin-bottom: 6px; }
+  input[type=text], input[type=password] { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #3d3d54; background: #1a1a2e; color: #fff; font-size: 16px; margin-bottom: 12px; }
+  input[type=file] { width: 100%; margin-bottom: 12px; color: #ccc; }
+  button { min-height: 44px; padding: 10px 16px; border: 0; border-radius: 8px; background: #009688; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #3d3d54; }
+  button.small { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #3d3d54; vertical-align: top; }
+  th { color: #aaa; font-weight: 600; font-size: 12px; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+  .new { background: #009688; } .changed { background: #ffc107; color: #1a1a2e; } .same { background: #3d3d54; color: #aaa; }
+  .open { color: #4dd0b8; } .locked { color: #888; }
+  .err { color: #ff8a80; font-size: 12px; margin: 4px 0 0; }
+  .msg { margin: 12px 0 0; font-size: 14px; }
+  .msg.ok { color: #4dd0b8; } .msg.bad { color: #ff8a80; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .muted { color: #aaa; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Taşacak Bu Deniz · Yönetici</h1>
+
+  <form id="login" class="card" data-testid="admin-login-form">
+    <h2>Giriş</h2>
+    <label for="username">Kullanıcı adı</label>
+    <input id="username" name="username" type="text" autocomplete="username" value="admin" required data-testid="admin-username-input">
+    <label for="password">Şifre</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required data-testid="admin-password-input">
+    <button data-testid="admin-login-button">Giriş Yap</button>
+    <p id="loginMsg" class="msg bad" data-testid="admin-login-message"></p>
+  </form>
+
+  <div id="panel" hidden>
+    <div class="card">
+      <h2>Excel'den bölüm yayınla</h2>
+      <p class="muted">Tüm bölümlerin olduğu Excel dosyasını seçin. Önce önizleme gösterilir; sadece işaretlediğiniz bölümler oyunda güncellenir.</p>
+      <input id="file" type="file" accept=".xlsx,.xlsm" data-testid="admin-file-input">
+      <div class="row">
+        <button id="previewBtn" data-testid="admin-preview-button">Önizle</button>
+        <button id="publishBtn" hidden data-testid="admin-publish-button">Seçilenleri Yayınla</button>
+      </div>
+      <p id="uploadMsg" class="msg" data-testid="admin-upload-message"></p>
+      <div id="preview" data-testid="admin-preview-table"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px">
+        <h2 style="margin:0">Yayındaki bölümler</h2>
+        <button class="secondary small" id="logoutBtn" data-testid="admin-logout-button">Çıkış</button>
+      </div>
+      <div id="episodes" data-testid="admin-episodes-table"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+let token = '';
+const $ = id => document.getElementById(id);
+const STATE = { new: 'Yeni', changed: 'Değişti', same: 'Aynı' };
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function setMsg(id, text, ok) { const el = $(id); el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'bad'); }
+
+async function api(path, options = {}) {
+  const res = await fetch('/api/admin' + path, { ...options, headers: { ...(options.headers || {}), Authorization: 'Bearer ' + token } });
+  if (res.status === 401) { logout('Oturum süresi doldu, tekrar giriş yapın.'); throw new Error('401'); }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'İşlem başarısız');
+  return body;
+}
+
+function logout(message) {
+  token = '';
+  $('panel').hidden = true;
+  $('login').hidden = false;
+  $('password').value = '';
+  $('loginMsg').textContent = message || '';
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  $('loginMsg').textContent = '';
+  try {
+    const res = await fetch('/api/admin/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(new FormData(e.target)),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) { $('loginMsg').textContent = typeof body.detail === 'string' ? body.detail : 'Giriş başarısız'; return; }
+    token = body.access_token;
+    $('login').hidden = true;
+    $('panel').hidden = false;
+    loadEpisodes();
+  } catch { $('loginMsg').textContent = 'Sunucuya ulaşılamadı'; }
+};
+
+$('logoutBtn').onclick = () => logout();
+
+async function loadEpisodes() {
+  try {
+    const episodes = await api('/episodes');
+    $('episodes').innerHTML = '<table><tr><th>No</th><th>Ad</th><th>Soru</th><th>Durum</th><th></th></tr>' + episodes.map(ep => `
+      <tr data-testid="admin-episode-row-${ep.id}">
+        <td>${ep.id}</td><td>${esc(ep.name)}</td><td>${ep.question_count}</td>
+        <td class="${ep.is_locked ? 'locked' : 'open'}">${ep.is_locked ? 'Kilitli' : 'Açık'}</td>
+        <td><button class="secondary small" data-lock="${ep.id}" data-value="${!ep.is_locked}" data-testid="admin-lock-button-${ep.id}">${ep.is_locked ? 'Aç' : 'Kilitle'}</button></td>
+      </tr>`).join('') + '</table>';
+  } catch (e) { if (e.message !== '401') $('episodes').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+}
+
+$('episodes').onclick = async e => {
+  const id = e.target.dataset.lock;
+  if (!id) return;
+  try {
+    await api(`/episodes/${id}/lock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_locked: e.target.dataset.value === 'true' }),
+    });
+    loadEpisodes();
+  } catch (err) { if (err.message !== '401') alert(err.message); }
+};
+
+function fileForm() {
+  const file = $('file').files[0];
+  if (!file) { setMsg('uploadMsg', 'Önce bir Excel dosyası seçin.', false); return null; }
+  const form = new FormData();
+  form.append('file', file);
+  return form;
+}
+
+$('file').onchange = () => { $('preview').innerHTML = ''; $('publishBtn').hidden = true; $('uploadMsg').textContent = ''; };
+
+$('previewBtn').onclick = async () => {
+  const form = fileForm();
+  if (!form) return;
+  $('previewBtn').disabled = true;
+  setMsg('uploadMsg', 'Okunuyor...', true);
+  try {
+    const data = await api('/preview', { method: 'POST', body: form });
+    const rows = data.episodes.map(ep => {
+      const blocked = ep.errors.length > 0;
+      const checked = !blocked && ep.state !== 'same';
+      return `<tr data-testid="admin-preview-row-${ep.id}">
+        <td><input type="checkbox" value="${ep.id}" ${checked ? 'checked' : ''} ${blocked ? 'disabled' : ''} data-testid="admin-preview-checkbox-${ep.id}"></td>
+        <td>${ep.id}</td>
+        <td>${esc(ep.name)}${ep.errors.map(x => `<p class="err">${esc(x)}</p>`).join('')}</td>
+        <td>${ep.question_count}</td>
+        <td class="${ep.is_locked ? 'locked' : 'open'}">${ep.is_locked ? 'Kilitli' : 'Açık'}</td>
+        <td><span class="tag ${ep.state}">${STATE[ep.state]}</span></td>
+      </tr>`;
+    }).join('');
+    $('preview').innerHTML = data.errors.map(x => `<p class="err">${esc(x)}</p>`).join('') +
+      '<table><tr><th></th><th>No</th><th>Ad</th><th>Soru</th><th>Durum</th><th>Fark</th></tr>' + rows + '</table>';
+    $('publishBtn').hidden = false;
+    setMsg('uploadMsg', 'Yayınlamak istediğiniz bölümleri işaretleyin. Hatalı satırı olan bölümler seçilemez.', true);
+  } catch (e) { if (e.message !== '401') setMsg('uploadMsg', e.message, false); }
+  $('previewBtn').disabled = false;
+};
+
+$('publishBtn').onclick = async () => {
+  const form = fileForm();
+  if (!form) return;
+  const ids = [...$('preview').querySelectorAll('input[type=checkbox]:checked')].map(c => c.value);
+  if (!ids.length) { setMsg('uploadMsg', 'En az bir bölüm işaretleyin.', false); return; }
+  form.append('episode_ids', ids.join(','));
+  $('publishBtn').disabled = true;
+  try {
+    const data = await api('/publish', { method: 'POST', body: form });
+    setMsg('uploadMsg', 'Yayınlandı: ' + data.published.join(', ') + '. bölüm. Oyuncular hemen görebilir.', true);
+    $('preview').innerHTML = '';
+    $('publishBtn').hidden = true;
+    loadEpisodes();
+  } catch (e) { if (e.message !== '401') setMsg('uploadMsg', e.message, false); }
+  $('publishBtn').disabled = false;
+};
+</script>
+</body>
+</html>

@@ -11,9 +11,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAds } from '../src/context/AdContext';
 import { BannerAd } from '../src/components/BannerAd';
-import { submitEpisodeScore, submitMixedScore } from '../src/services/api';
+import { submitEpisodeScore, submitMixedScore, getEpisodes } from '../src/services/api';
 import { useEffect, useRef } from 'react';
-import { EPISODES } from '../src/data/quizData';
 
 export default function ResultScreen() {
   const params = useLocalSearchParams();
@@ -40,8 +39,13 @@ export default function ResultScreen() {
   const multiplierAnim = useRef(new Animated.Value(1)).current;
 
   // Find max episode for "next episode" button
-  const openEpisodes = EPISODES.filter(ep => !ep.isLocked);
-  const maxEpisodeId = openEpisodes.length > 0 ? openEpisodes[openEpisodes.length - 1].id : 20;
+  const [maxEpisodeId, setMaxEpisodeId] = useState(episodeId);
+
+  useEffect(() => {
+    getEpisodes()
+      .then(episodes => setMaxEpisodeId(Math.max(episodeId, ...episodes.filter(ep => !ep.is_locked).map(ep => ep.id))))
+      .catch(e => console.log('[Result] Could not load episodes:', e));
+  }, []);
 
   useEffect(() => {
     // Show interstitial ad when result screen opens

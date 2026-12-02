@@ -4,7 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SoundProvider } from '../src/context/SoundContext';
 import { AdProvider } from '../src/context/AdContext';
 import { View, ActivityIndicator, StyleSheet, Platform } from 'react-native';
-import { hasUsername } from '../src/services/api';
+import { hasUsername, getEpisodes, syncScores } from '../src/services/api';
+import { ConnectionError } from '../src/components/ConnectionError';
 import { useFocusEffect } from '@react-navigation/native';
 import { scheduleNotifications, forceRescheduleNotifications } from '../src/services/notifications';
 
@@ -12,6 +13,7 @@ function RootLayoutNav() {
   const [isLoading, setIsLoading] = useState(true);
   const [needsUsername, setNeedsUsername] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [connected, setConnected] = useState<boolean | null>(null);
   const router = useRouter();
   const segments = useSegments();
   const pathname = usePathname();
@@ -30,9 +32,23 @@ function RootLayoutNav() {
   }, []);
 
 
+  // The game needs the server: nothing opens until it answers
+  const checkConnection = useCallback(async () => {
+    setConnected(null);
+    try {
+      await getEpisodes();
+      setConnected(true);
+      syncScores();
+    } catch (e) {
+      console.log('[Connection] Server unreachable:', e);
+      setConnected(false);
+    }
+  }, []);
+
   // Check on mount
   useEffect(() => {
     checkUsername();
+    checkConnection();
     
     // Schedule notifications on app start (Android only)
     if (Platform.OS === 'android' || Platform.OS === 'ios') {
@@ -63,7 +79,11 @@ function RootLayoutNav() {
     }
   }, [isLoading, isChecking, needsUsername, segments]); 
 
-  if (isLoading) {
+  if (connected === false) {
+    return <ConnectionError onRetry={checkConnection} />;
+  }
+
+  if (isLoading || connected === null) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator size="large" color="#009688" />
@@ -85,6 +105,7 @@ function RootLayoutNav() {
       <Stack.Screen name="quiz" />
       <Stack.Screen name="result" />
       <Stack.Screen name="my-scores" />
+      <Stack.Screen name="leaderboard" />
       <Stack.Screen name="settings" />
     </Stack>
   );

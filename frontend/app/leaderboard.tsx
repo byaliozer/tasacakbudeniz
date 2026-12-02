@@ -19,6 +19,7 @@ import {
   LeaderboardEntry,
 } from '../src/services/api';
 import { BannerAd } from '../src/components/BannerAd';
+import { ConnectionError } from '../src/components/ConnectionError';
 
 type TabType = 'general' | 'episode' | 'mixed';
 
@@ -31,9 +32,10 @@ export default function LeaderboardScreen() {
   
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [selectedEpisode, setSelectedEpisode] = useState(initialEpisode);
-  const [maxEpisode, setMaxEpisode] = useState(15); // Default, will be updated from API
+  const [maxEpisode, setMaxEpisode] = useState(initialEpisode);
   const [data, setData] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     // Load max episode count from API
@@ -49,7 +51,7 @@ export default function LeaderboardScreen() {
       const episodes = await getEpisodes();
       const openEpisodes = episodes.filter(ep => !ep.is_locked);
       if (openEpisodes.length > 0) {
-        setMaxEpisode(openEpisodes.length);
+        setMaxEpisode(Math.max(...openEpisodes.map(ep => ep.id)));
       }
     } catch (error) {
       console.error('Error loading max episode:', error);
@@ -58,6 +60,7 @@ export default function LeaderboardScreen() {
 
   const loadData = async () => {
     setLoading(true);
+    setFailed(false);
     try {
       let result: LeaderboardResponse;
       switch (activeTab) {
@@ -73,7 +76,8 @@ export default function LeaderboardScreen() {
       }
       setData(result);
     } catch (e) {
-      console.error('Error loading leaderboard:', e);
+      console.log('Error loading leaderboard:', e);
+      setFailed(true);
     }
     setLoading(false);
   };
@@ -155,7 +159,9 @@ export default function LeaderboardScreen() {
       )}
 
       {/* Content */}
-      {loading ? (
+      {failed ? (
+        <ConnectionError onRetry={loadData} />
+      ) : loading ? (
         <View style={styles.loading}>
           <ActivityIndicator size="large" color="#009688" />
         </View>

@@ -21,6 +21,7 @@ export default function MainMenu() {
   const router = useRouter();
   const { showInterstitial } = useAds();
   const [openEpisodeCount, setOpenEpisodeCount] = useState<number | null>(null);
+  const [questionCount, setQuestionCount] = useState<number | null>(null);
   const [totalScore, setTotalScore] = useState<number>(0);
 
   useEffect(() => {
@@ -32,6 +33,7 @@ export default function MainMenu() {
       const episodes = await getEpisodes();
       const openEpisodes = episodes.filter(ep => !ep.is_locked);
       setOpenEpisodeCount(openEpisodes.length);
+      setQuestionCount(openEpisodes.reduce((sum, ep) => sum + ep.question_count, 0));
 
       const stats = await getPlayerStats();
       if (stats) {
@@ -50,6 +52,11 @@ export default function MainMenu() {
   const handleMyScoresPress = async () => {
     await showInterstitial();
     router.push('/my-scores');
+  };
+
+  const handleLeaderboardPress = async () => {
+    await showInterstitial();
+    router.push('/leaderboard');
   };
 
   const handleEpisodeModePress = async () => {
@@ -110,7 +117,7 @@ export default function MainMenu() {
             </View>
             <View style={styles.gameModeTextContainer}>
               <Text style={styles.gameModeTitle}>Karışık Mod</Text>
-              <Text style={styles.gameModeHint}>Sonsuz mod • {openEpisodeCount ? `${openEpisodeCount * 25 - 5}` : '494'} soru</Text>
+              <Text style={styles.gameModeHint}>Sonsuz mod • {questionCount ? `${questionCount} soru` : 'Yükleniyor...'}</Text>
             </View>
             <Ionicons name="chevron-forward" size={24} color="rgba(255,255,255,0.6)" />
           </TouchableOpacity>
@@ -128,6 +135,18 @@ export default function MainMenu() {
           >
             <Ionicons name="stats-chart" size={22} color="#ffc107" />
             <Text style={styles.utilityText}>Skorlarım</Text>
+          </TouchableOpacity>
+
+          <View style={styles.utilityDivider} />
+
+          <TouchableOpacity
+            style={styles.utilityButton}
+            onPress={handleLeaderboardPress}
+            activeOpacity={0.7}
+            testID="menu-leaderboard-button"
+          >
+            <Ionicons name="trophy" size={22} color="#ffc107" />
+            <Text style={styles.utilityText}>Liderlik</Text>
           </TouchableOpacity>
 
           <View style={styles.utilityDivider} />
@@ -267,14 +286,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 14,
-    gap: 8,
+    gap: 6,
   },
   utilityDivider: {
     width: 1,
     backgroundColor: '#3d3d54',
   },
   utilityText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '600',
     color: '#aaa',
   },

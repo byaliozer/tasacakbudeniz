@@ -6,17 +6,20 @@ import {
   StyleSheet,
   FlatList,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { getEpisodes, getLocalEpisodeScores, Episode } from '../src/services/api';
 import { BannerAd } from '../src/components/BannerAd';
+import { ConnectionError } from '../src/components/ConnectionError';
 
 export default function EpisodesScreen() {
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [episodeScores, setEpisodeScores] = useState<Record<number, number>>({});
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
@@ -25,6 +28,7 @@ export default function EpisodesScreen() {
 
   const loadData = async () => {
     setLoading(true);
+    setFailed(false);
     try {
       const [eps, scores] = await Promise.all([
         getEpisodes(),
@@ -33,7 +37,8 @@ export default function EpisodesScreen() {
       setEpisodes(eps);
       setEpisodeScores(scores);
     } catch (e) {
-      console.error('Error loading episodes:', e);
+      console.log('Error loading episodes:', e);
+      setFailed(true);
     }
     setLoading(false);
   };
@@ -102,6 +107,13 @@ export default function EpisodesScreen() {
         <View style={{ width: 40 }} />
       </View>
 
+      {failed ? (
+        <ConnectionError onRetry={loadData} />
+      ) : loading ? (
+        <View style={styles.loading}>
+          <ActivityIndicator size="large" color="#009688" />
+        </View>
+      ) : (
       <FlatList
         data={episodes}
         keyExtractor={(item) => item.id.toString()}
@@ -109,6 +121,7 @@ export default function EpisodesScreen() {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
       />
+      )}
 
       <BannerAd />
     </SafeAreaView>
@@ -136,6 +149,11 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     color: '#fff',
+  },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   list: {
     padding: 16,

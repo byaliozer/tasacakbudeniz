@@ -10,14 +10,16 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { getPlayerStats, getUsername, getLocalMixedBestScore, PlayerStats } from '../src/services/api';
-import { EPISODES } from '../src/data/quizData';
+import { getPlayerStats, getUsername, getLocalMixedBestScore, getEpisodes, PlayerStats, Episode } from '../src/services/api';
+import { ConnectionError } from '../src/components/ConnectionError';
 import { BannerAd } from '../src/components/BannerAd';
 
 export default function MyScoresScreen() {
   const router = useRouter();
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [mixedBest, setMixedBest] = useState(0);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [failed, setFailed] = useState(false);
   const [username, setUsernameState] = useState<string>('');
 
   useEffect(() => {
@@ -25,24 +27,36 @@ export default function MyScoresScreen() {
   }, []);
 
   const loadStats = async () => {
+    setFailed(false);
     try {
-      const [playerStats, name, mixed] = await Promise.all([
+      const [playerStats, name, mixed, eps] = await Promise.all([
         getPlayerStats(),
         getUsername(),
         getLocalMixedBestScore(),
+        getEpisodes(),
       ]);
+      setEpisodes(eps);
       setStats(playerStats);
       setUsernameState(name || 'Oyuncu');
       setMixedBest(mixed);
     } catch (error) {
-      console.error('Error loading stats:', error);
+      console.log('Error loading stats:', error);
+      setFailed(true);
     }
   };
 
   const episodeScores = stats?.episode_scores || {};
   const totalEpisodeScore = Object.values(episodeScores).reduce((sum, s) => sum + s, 0);
   const completedCount = Object.keys(episodeScores).length;
-  const openEpisodes = EPISODES.filter(ep => !ep.isLocked);
+  const openEpisodes = episodes.filter(ep => !ep.is_locked);
+
+  if (failed) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ConnectionError onRetry={loadStats} onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -101,7 +115,7 @@ export default function MyScoresScreen() {
               </View>
               <View style={styles.episodeInfo}>
                 <Text style={styles.episodeName}>{ep.name}</Text>
-                <Text style={styles.episodeQuestionCount}>{ep.questionCount} soru</Text>
+                <Text style={styles.episodeQuestionCount}>{ep.question_count} soru</Text>
               </View>
               {hasScore ? (
                 <View style={styles.episodeScoreContainer}>
@@ -116,7 +130,7 @@ export default function MyScoresScreen() {
         })}
 
         {/* Locked Episodes */}
-        {EPISODES.filter(ep => ep.isLocked).map(ep => (
+        {episodes.filter(ep => ep.is_locked).map(ep => (
           <View key={ep.id} style={[styles.episodeRow, styles.lockedRow]}>
             <View style={styles.lockedCircle}>
               <Ionicons name="lock-closed" size={14} color="#666" />

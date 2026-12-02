@@ -1,5 +1,4 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { EPISODES, QUESTIONS, getAllQuestions, LocalQuestion } from '../data/quizData';
 
 // Storage keys
 const STORAGE_KEYS = {
@@ -8,6 +7,7 @@ const STORAGE_KEYS = {
   EPISODE_SCORES: '@denizquiz_episode_scores',
   MIXED_BEST_SCORE: '@denizquiz_mixed_best',
   EPISODE_BEST_SCORES: '@denizquiz_episode_bests',
+  SCORES_SYNCED: '@denizquiz_scores_synced',
 };
 
 // === TYPES ===
@@ -60,6 +60,8 @@ export async function getUsername(): Promise<string | null> {
 
 export async function setUsername(name: string): Promise<void> {
   await AsyncStorage.setItem(STORAGE_KEYS.USERNAME, name);
+  // Scores must reach the leaderboard under the new name
+  await AsyncStorage.setItem(STORAGE_KEYS.SCORES_SYNCED, '0');
 }
 
 export async function hasUsername(): Promise<boolean> {
@@ -135,128 +137,152 @@ async function saveLocalMixedBestScore(score: number): Promise<{ is_new_record: 
   };
 }
 
-// === HELPER: Convert local question format to game format with shuffled options ===
 
-function convertQuestion(q: LocalQuestion): Question {
-  // Create options with their original IDs for tracking
-  const originalOptions = [
-    { originalId: 'A', text: q.A },
-    { originalId: 'B', text: q.B },
-    { originalId: 'C', text: q.C },
-    { originalId: 'D', text: q.D },
-  ];
+// === SERVER ACCESS ===
 
-  // Shuffle options randomly
-  const shuffled = shuffleArray(originalOptions);
+const API_BASE = `${process.env.EXPO_PUBLIC_BACKEND_URL}/api`;
+const REQUEST_TIMEOUT_MS = 15000;
 
-  // Assign new position IDs (A, B, C, D) and find new correct answer position
-  const positionIds = ['A', 'B', 'C', 'D'];
-  let newCorrect = 'A';
-  const options = shuffled.map((opt, idx) => {
-    if (opt.originalId === q.correct) {
-      newCorrect = positionIds[idx];
+async function request<T>(path: string, body?: object): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
     }
-    return { id: positionIds[idx], text: opt.text };
-  });
-
-  return {
-    id: q.id,
-    text: q.text,
-    options,
-    correct_option: newCorrect,
-    difficulty: q.difficulty,
-    points: q.points,
-  };
-}
-
-// Fisher-Yates shuffle
-function shuffleArray<T>(array: T[]): T[] {
-  const shuffled = [...array];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    return await res.json();
+  } finally {
+    clearTimeout(timeout);
   }
-  return shuffled;
 }
 
-// === OFFLINE DATA FUNCTIONS ===
-
-export async function getEpisodes(): Promise<Episode[]> {
-  console.log('[API] Loading episodes from local data');
-  return EPISODES.map(ep => ({
-    id: ep.id,
-    name: ep.name,
-    question_count: ep.questionCount,
-    is_locked: ep.isLocked,
-    description: ep.description,
-  }));
+export function getEpisodes(): Promise<Episode[]> {
+  return request('/episodes');
 }
 
-export async function getEpisodeQuiz(episodeId: number): Promise<QuizResponse> {
-  console.log('[API] Loading episode quiz from local data, episode:', episodeId);
-  
-  const localQuestions = QUESTIONS[episodeId];
-  if (!localQuestions || localQuestions.length === 0) {
-    throw new Error('Bu bölüm için soru bulunamadı');
+export function getEpisodeQuiz(episodeId: number): Promise<QuizResponse> {
+  return request(`/quiz/episode/${episodeId}`);
+}
+
+export function getMixedQuiz(): Promise<QuizResponse> {
+  return request('/quiz/mixed');
+}
+
+// === SCORE FUNCTIONS (saved on the phone, then sent to the leaderboard) ===
+
+type ScoreResult = { success: boolean; is_new_record: boolean; best_score: number };
+
+async function sendScore(path: string, body: object): Promise<void> {
+  try {
+    await request(path, body);
+  } catch (e) {
+    // Leaderboard will be brought up to date on the next app start
+    console.log('[API] Score could not be sent, will retry:', e);
+    await AsyncStorage.setItem(STORAGE_KEYS.SCORES_SYNCED, '0');
   }
-  
-  const episode = EPISODES.find(ep => ep.id === episodeId);
-  // Shuffle question order so they appear in random order each time
-  const shuffledQuestions = shuffleArray(localQuestions);
-  const questions = shuffledQuestions.map(convertQuestion);
-  
-  return {
-    episode_id: episodeId,
-    episode_name: episode?.name || `${episodeId}. Bölüm`,
-    questions,
-    total_questions: questions.length,
-    max_possible_score: questions.reduce((sum, q) => sum + q.points + 5, 0),
-    mode: 'episode',
-  };
 }
-
-export async function getMixedQuiz(): Promise<QuizResponse> {
-  console.log('[API] Loading mixed quiz from local data');
-  
-  const allLocalQuestions = getAllQuestions();
-  const shuffled = shuffleArray(allLocalQuestions);
-  const questions = shuffled.map(convertQuestion);
-  
-  return {
-    episode_id: null,
-    episode_name: 'Karışık Mod',
-    questions,
-    total_questions: questions.length,
-    max_possible_score: questions.reduce((sum, q) => sum + q.points + 5, 0),
-    mode: 'mixed',
-  };
-}
-
-// === SCORE FUNCTIONS (Local Only) ===
 
 export async function submitEpisodeScore(
   episodeId: number,
   score: number,
-  _correctCount: number,
-  _speedBonus: number
-): Promise<{ success: boolean; is_new_record: boolean; best_score: number }> {
-  console.log('[API] Saving episode score locally:', { episodeId, score });
+  correctCount: number,
+  speedBonus: number
+): Promise<ScoreResult> {
   const result = await saveLocalEpisodeBestScore(episodeId, score);
+  const playerName = await getUsername();
+  if (result.is_new_record && playerName) {
+    await sendScore('/score/episode', {
+      player_name: playerName,
+      episode_id: episodeId,
+      score,
+      correct_count: correctCount,
+      speed_bonus: speedBonus,
+    });
+  }
   return { success: true, ...result };
 }
 
 export async function submitMixedScore(
   score: number,
-  _correctCount: number,
-  _speedBonus: number,
-  _questionsAnswered: number
-): Promise<{ success: boolean; is_new_record: boolean; best_score: number }> {
-  console.log('[API] Saving mixed score locally:', { score });
+  correctCount: number,
+  speedBonus: number,
+  questionsAnswered: number
+): Promise<ScoreResult> {
   const result = await saveLocalMixedBestScore(score);
+  const playerName = await getUsername();
+  if (result.is_new_record && playerName) {
+    await sendScore('/score/mixed', {
+      player_name: playerName,
+      score,
+      correct_count: correctCount,
+      speed_bonus: speedBonus,
+      questions_answered: questionsAnswered,
+    });
+  }
   return { success: true, ...result };
 }
 
-// === PLAYER STATS (Local) ===
+// Sends every best score stored on the phone to the leaderboard (server keeps the highest).
+// Runs on app start until it succeeds once; re-armed when a score fails to send or the name changes.
+export async function syncScores(): Promise<void> {
+  if ((await AsyncStorage.getItem(STORAGE_KEYS.SCORES_SYNCED)) === '1') return;
+  const playerName = await getUsername();
+  if (!playerName) return;
+  try {
+    const episodeScores = await getLocalEpisodeScores();
+    for (const [episodeId, score] of Object.entries(episodeScores)) {
+      await request('/score/episode', { player_name: playerName, episode_id: Number(episodeId), score });
+    }
+    const mixedBest = await getLocalMixedBestScore();
+    if (mixedBest > 0) {
+      await request('/score/mixed', { player_name: playerName, score: mixedBest });
+    }
+    await AsyncStorage.setItem(STORAGE_KEYS.SCORES_SYNCED, '1');
+  } catch (e) {
+    console.log('[API] Score sync failed, will retry:', e);
+  }
+}
+
+// === LEADERBOARDS ===
+
+export interface LeaderboardEntry {
+  rank: number;
+  player_name: string;
+  score: number;
+}
+
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[];
+  player_rank: number | null;
+  player_score: number | null;
+  total_players: number;
+}
+
+async function leaderboard(path: string): Promise<LeaderboardResponse> {
+  const playerName = await getUsername();
+  const query = playerName ? `?player_name=${encodeURIComponent(playerName)}` : '';
+  return request(`${path}${query}`);
+}
+
+export function getGeneralLeaderboard(): Promise<LeaderboardResponse> {
+  return leaderboard('/leaderboard/general');
+}
+
+export function getEpisodeLeaderboard(episodeId: number): Promise<LeaderboardResponse> {
+  return leaderboard(`/leaderboard/episode/${episodeId}`);
+}
+
+export function getMixedLeaderboard(): Promise<LeaderboardResponse> {
+  return leaderboard('/leaderboard/mixed');
+}
+
+// === PLAYER STATS (from the phone) ===
 
 export interface PlayerStats {
   player_name: string;
@@ -269,18 +295,16 @@ export interface PlayerStats {
 export async function getPlayerStats(): Promise<PlayerStats | null> {
   const username = await getUsername();
   if (!username) return null;
-  
+
   const episodeScores = await getLocalEpisodeScores();
   const mixedBest = await getLocalMixedBestScore();
-  
-  const globalScore = Object.values(episodeScores).reduce((sum, s) => sum + s, 0) + mixedBest;
-  const episodesCompleted = Object.keys(episodeScores).length;
-  
+
   return {
     player_name: username,
-    global_score: globalScore,
-    episodes_completed: episodesCompleted,
+    global_score: Object.values(episodeScores).reduce((sum, s) => sum + s, 0) + mixedBest,
+    episodes_completed: Object.keys(episodeScores).length,
     episode_scores: episodeScores,
     mixed_best_score: mixedBest,
   };
 }
+

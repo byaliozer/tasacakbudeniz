@@ -1,0 +1,52 @@
+{
+  "summary": "Full online-mode test for 'Taşacak Bu Deniz' quiz. Backend: 29/30 pytest tests pass (1 skipped - no empty episode available after restore), 0 failures. All public endpoints (/api/episodes, /api/quiz/episode/{id}, /api/quiz/mixed), score/leaderboard endpoints with validation, admin JWT auth (incl. brute-force lockout verified with distinct X-Forwarded-For and reset afterwards), admin Excel preview/publish/lock/retire flows pass. Verified q4_x correct_option matches seed xlsx (including date-formatted options). Original content fully restored to 22 open / 544 questions / ep 23 locked. Admin HTML page works end-to-end (login, wrong-pw error, episodes table, Excel preview with 23 checkboxes, publish, logout). Mobile frontend (390x844): username screen -> main menu ('22 bölüm' / '544 soru' / Skorlarım / Liderlik / Ayarlar) -> episodes list (ep 1 shows 20 soru, ep 8 shows 24 soru, ep 23 present) -> quiz with '1 / 20' counter visible -> leaderboard with Genel/Bölüm/Karışık tabs. Connection error correctly blocks the app when API is blocked (testIDs connection-error / connection-retry-button work) and Tekrar Dene recovers the menu. Deprecated packages detected: expo-av is still in use via SoundContext and will be removed in SDK 54.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/episodes", "issue": "Task spec said 'ep 1 = 20, others 25, total 544' but actual data has ep 1 = 20, ep 8 = 24, other open = 25; total still 544. Matches seed xlsx, so test was adjusted to assert total 544 only. Not a bug."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/username.tsx (input + 'Oyuna Başla' button)", "issue": "No testID on username TextInput or submit button; testing had to rely on placeholder/text. Impacts future automation.", "testID": "missing", "priority": "LOW"},
+      {"component": "app/index.tsx utility buttons 'Skorlarım' and 'Ayarlar'", "issue": "Only 'Liderlik' has testID menu-leaderboard-button; add testIDs for the two other utilities and the two game-mode cards.", "testID": "missing", "priority": "LOW"},
+      {"component": "app/episodes.tsx", "issue": "No testID per-episode card nor visible 'Kilitli' badge discovered in the viewport for ep 23 (text '23. Bölüm' is present in DOM, lock state not obviously indicated with a testid).", "testID": "missing", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "quiz", "issues": ["Console shows 'shadow* style props are deprecated. Use boxShadow' repeatedly - RN deprecation warnings from StyleSheets using shadowColor/shadowOffset/shadowOpacity/shadowRadius."]}
+    ],
+    "react_native_issues": [
+      {"component": "expo-av", "issue": "Deprecated: expo-av is used via Audio import. Must migrate to expo-audio (sounds) and expo-video (none here). Reference: /app/frontend/package.json:23, /app/frontend/src/context/SoundContext.tsx:3,90."},
+      {"component": "shadow* style props", "issue": "StyleSheet uses shadowColor/shadowOffset/shadowOpacity/shadowRadius; RN Web asks for the modern 'boxShadow' prop. Reference: /app/frontend/app/index.tsx (gameModeButton style) and similar screens."},
+      {"component": "props.pointerEvents", "issue": "Console warns 'props.pointerEvents is deprecated. Use style.pointerEvents' - a component (likely quiz option view) still passes pointerEvents as a prop."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_quiz_api.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "Migrate expo-av -> expo-audio in /app/frontend/src/context/SoundContext.tsx and remove expo-av from package.json.",
+    "Replace shadow* RN style props with boxShadow in game-mode / card styles across screens.",
+    "Replace 'pointerEvents' prop usage with style.pointerEvents.",
+    "Add testIDs: username-input, username-submit-button, menu-episode-mode-button, menu-mixed-mode-button, menu-my-scores-button, menu-settings-button, episode-card-{id}, episode-lock-badge-{id}.",
+    "(Nice-to-have) Expose an 'admin-logout-button' testID: currently present and worked in test."
+  ],
+  "critical_code_review_comments": [
+    "Admin login DB access uses `datetime.utcnow()` (naive) while token issuance uses `datetime.now(timezone.utc)` (aware). Comparison 'locked_until > datetime.utcnow()' is consistent (both naive), but mixing tz-aware and naive datetimes elsewhere can bite later - standardize on timezone-aware.",
+    "content.parse_workbook silently defaults missing points to difficulty default even if the row has an invalid non-numeric points value; consider warning in that case.",
+    "replace_episode: when the new Excel has 0 questions for an open episode, parse rejects earlier, but replace_episode would leave retired questions and no live ones - fine, protected upstream.",
+    "server.py: `random.shuffle(questions)` mutates the parameter list from content.get_questions; harmless but could be copied.",
+    "Admin brute-force lockout: 5th wrong attempt returns 401 and sets lock; 6th returns 429. The lock window uses naive utcnow - fine. The X-Forwarded-For 'first value' logic is correct but trusts any client header; acceptable because only used for per-IP throttling."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_quiz_api.py (created)"
+  ],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Submitted TEST_ prefixed scores (TEST_<uuid>, TEST_fe2, TEST_player_fe). TEST_<uuid> cleaned up in test teardown. TEST_fe2/TEST_player_fe left in episode_scores/global_scores (low rank, no impact).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Reuse /app/backend/tests/test_quiz_api.py. It publishes modified content then restores the ORIGINAL 23 episodes from /app/TASACAK_22bolum.xlsx so the DB state is preserved. Admin lockout test uses X-Forwarded-For 198.51.100.77 and resets db.login_attempts afterwards. Test players prefixed TEST_. Frontend testIDs are sparse: only connection-error, connection-retry-button, connection-back-button, menu-leaderboard-button, admin-* exist; other elements must be selected by text/placeholder.",
+  "rca_of_issue": "No bugs found - all specified functionality works. One test expectation needed adjustment because the task statement said 'others 25, total 544' which is self-inconsistent (ep1=20 + 22*25 = 570, not 544). Actual seed data has ep 1=20, ep 8=24, rest=25, total=544 which is self-consistent and matches /app/TASACAK_22bolum.xlsx."
+}

@@ -24,6 +24,7 @@ import {
 } from '../src/services/api';
 import { useSound } from '../src/context/SoundContext';
 import { BannerAd } from '../src/components/BannerAd';
+import { ConnectionError } from '../src/components/ConnectionError';
 
 export default function QuizScreen() {
   const params = useLocalSearchParams();
@@ -34,6 +35,7 @@ export default function QuizScreen() {
 
   const [quiz, setQuiz] = useState<QuizResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [score, setScore] = useState(0);
   const [correctCount, setCorrectCount] = useState(0);
@@ -69,6 +71,8 @@ export default function QuizScreen() {
   };
 
   const loadQuiz = async () => {
+    setLoading(true);
+    setLoadFailed(false);
     try {
       const data = mode === 'mixed' 
         ? await getMixedQuiz() 
@@ -76,7 +80,8 @@ export default function QuizScreen() {
       setQuiz(data);
       startTimer();
     } catch (e) {
-      console.error('Error loading quiz:', e);
+      console.log('Error loading quiz:', e);
+      setLoadFailed(true);
     }
     setLoading(false);
   };
@@ -346,6 +351,14 @@ export default function QuizScreen() {
       }
     }
   };
+
+  if (loadFailed) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ConnectionError onRetry={loadQuiz} onBack={() => router.back()} />
+      </SafeAreaView>
+    );
+  }
 
   if (loading || !quiz) {
     return (
