@@ -13,7 +13,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { BannerAd } from '../src/components/BannerAd';
 import { getEpisodes, getPlayerStats } from '../src/services/api';
-import { useAds } from '../src/context/AdContext';
 
 const { width } = Dimensions.get('window');
 
@@ -22,7 +21,6 @@ const SPLAT_PROMO_LINK = 'https://splat-paint-emergent.emergentapps.tr/api/go';
 
 export default function MainMenu() {
   const router = useRouter();
-  const { showInterstitial } = useAds();
   const [openEpisodeCount, setOpenEpisodeCount] = useState<number | null>(null);
   const [questionCount, setQuestionCount] = useState<number | null>(null);
   const [totalScore, setTotalScore] = useState<number>(0);
@@ -47,28 +45,23 @@ export default function MainMenu() {
     }
   };
 
-  const handleSettingsPress = async () => {
-    await showInterstitial();
+  const handleSettingsPress = () => {
     router.push('/settings');
   };
 
-  const handleMyScoresPress = async () => {
-    await showInterstitial();
+  const handleMyScoresPress = () => {
     router.push('/my-scores');
   };
 
-  const handleLeaderboardPress = async () => {
-    await showInterstitial();
+  const handleLeaderboardPress = () => {
     router.push('/leaderboard');
   };
 
-  const handleEpisodeModePress = async () => {
-    await showInterstitial();
+  const handleEpisodeModePress = () => {
     router.push('/episodes');
   };
 
-  const handleMixedModePress = async () => {
-    await showInterstitial();
+  const handleMixedModePress = () => {
     router.push('/quiz?mode=mixed');
   };
 
