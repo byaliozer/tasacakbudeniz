@@ -10,12 +10,15 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@react-native-vector-icons/ionicons';
 import { BannerAd } from '../src/components/BannerAd';
 import { getEpisodes, getPlayerStats } from '../src/services/api';
 import { useAds } from '../src/context/AdContext';
 
 const { width } = Dimensions.get('window');
+
+const SPLAT_PROMO_IMAGE = 'https://customer-assets-wrfwihn1.emergentagent.net/job_c2c877cc-0160-494d-9472-eedbaa5a10a8/artifacts/c91ec1e3ec4f6a24_splat.jpg';
+const SPLAT_PROMO_LINK = 'https://splat-paint-emergent.emergentapps.tr/api/go';
 
 export default function MainMenu() {
   const router = useRouter();
@@ -69,8 +72,8 @@ export default function MainMenu() {
     router.push('/quiz?mode=mixed');
   };
 
-  const handleInstagramPress = () => {
-    Linking.openURL('https://www.instagram.com/buse.game');
+  const handlePromoPress = () => {
+    Linking.openURL(SPLAT_PROMO_LINK);
   };
 
   return (
@@ -161,20 +164,15 @@ export default function MainMenu() {
           </TouchableOpacity>
         </View>
 
-        {/* Instagram Info Section */}
-        <View style={styles.instagramSection}>
-          <Text style={styles.instagramText}>
-            Oyuna eklenmesini istediğiniz fikirleri aşağıdaki Instagram hesabımıza takip edip mesaj yazarak iletebilirsiniz
-          </Text>
-          <TouchableOpacity
-            style={styles.instagramButton}
-            onPress={handleInstagramPress}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="logo-instagram" size={20} color="#fff" />
-            <Text style={styles.instagramButtonText}>Takip Et</Text>
-          </TouchableOpacity>
-        </View>
+        {/* Splat & Paint promo */}
+        <TouchableOpacity
+          style={styles.promoCard}
+          onPress={handlePromoPress}
+          activeOpacity={0.85}
+          testID="menu-splat-promo"
+        >
+          <Image source={{ uri: SPLAT_PROMO_IMAGE }} style={styles.promoImage} resizeMode="cover" />
+        </TouchableOpacity>
       </View>
 
       {/* Banner Ad */}
@@ -297,32 +295,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#aaa',
   },
-  instagramSection: {
-    backgroundColor: '#2d2d44',
+  promoCard: {
     borderRadius: 12,
-    padding: 14,
+    overflow: 'hidden',
     marginBottom: 12,
-    alignItems: 'center',
+    backgroundColor: '#2d2d44',
   },
-  instagramText: {
-    fontSize: 12,
-    color: '#999',
-    textAlign: 'center',
-    marginBottom: 10,
-    lineHeight: 18,
-  },
-  instagramButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#E1306C',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    gap: 6,
-  },
-  instagramButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#fff',
+  promoImage: {
+    width: '100%',
+    aspectRatio: 2.5,
   },
 });

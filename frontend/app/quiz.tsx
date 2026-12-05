@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@react-native-vector-icons/ionicons';
 import {
   getEpisodeQuiz,
   getMixedQuiz,
@@ -49,7 +49,7 @@ export default function QuizScreen() {
   const [showExitModal, setShowExitModal] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const questionStartTime = useRef<number>(0);
   const pausedTimeRef = useRef<number>(0);
   const livesRef = useRef(3); // Track lives with ref to avoid closure issues

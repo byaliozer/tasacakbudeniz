@@ -6,7 +6,6 @@ import { AdProvider } from '../src/context/AdContext';
 import { View, ActivityIndicator, StyleSheet, Platform } from 'react-native';
 import { hasUsername, getEpisodes, syncScores } from '../src/services/api';
 import { ConnectionError } from '../src/components/ConnectionError';
-import { useFocusEffect } from '@react-navigation/native';
 import { scheduleNotifications, forceRescheduleNotifications } from '../src/services/notifications';
 
 function RootLayoutNav() {

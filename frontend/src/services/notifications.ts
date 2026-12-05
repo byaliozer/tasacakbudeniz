@@ -8,7 +8,8 @@ const LAST_SCHEDULED_KEY = '@denizquiz_notif_last_scheduled';
 // Set up notification handler
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
+    shouldShowBanner: true,
+    shouldShowList: true,
     shouldPlaySound: true,
     shouldSetBadge: true,
   }),
@@ -208,11 +209,11 @@ export async function scheduleNotifications(): Promise<void> {
             title: 'Taşacak Bu Deniz 🌊',
             body: getRandomNotification(DAYTIME_NOTIFICATIONS),
             sound: 'default',
-            channelId: Platform.OS === 'android' ? 'default' : undefined,
           },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date: noonDate,
+            channelId: 'default',
           },
         });
         scheduledCount++;
@@ -232,11 +233,11 @@ export async function scheduleNotifications(): Promise<void> {
             title: 'Taşacak Bu Deniz 🌊',
             body: getRandomNotification(NIGHTTIME_NOTIFICATIONS),
             sound: 'default',
-            channelId: Platform.OS === 'android' ? 'default' : undefined,
           },
           trigger: {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
             date: nightDate,
+            channelId: 'default',
           },
         });
         scheduledCount++;
@@ -257,11 +258,11 @@ export async function scheduleNotifications(): Promise<void> {
               title: 'Yeni Bölüm Eklendi! 🎬',
               body: SATURDAY_NOTIFICATION,
               sound: 'default',
-              channelId: Platform.OS === 'android' ? 'default' : undefined,
-            },
+              },
             trigger: {
               type: Notifications.SchedulableTriggerInputTypes.DATE,
               date: saturdayDate,
+              channelId: 'default',
             },
           });
           scheduledCount++;

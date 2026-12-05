@@ -16,6 +16,10 @@
 ## Other
 - AdMob ads, local notifications (expo-notifications; needs real Android build to verify), version 1.1.3 / versionCode 29.
 
+## Dec 2026 updates
+- Expo SDK 54 -> 58 (RN 0.88, React 19.3). expo-av -> expo-audio (SoundContext), @expo/vector-icons -> @react-native-vector-icons/ionicons, react-navigation pkgs removed, google-mobile-ads 17.5, compile/target SDK pins removed from app.json, package-lock.json removed (yarn only). expo-doctor 20/20, android prebuild OK. NOT verified on a real Android build (sounds, ads, notifications).
+- Main menu: Instagram box replaced by Splat & Paint promo image (opens https://splat-paint-emergent.emergentapps.tr/api/go).
+
 ## Backlog
 - Verify local notifications on installed Android build
 - Vibration feedback in quiz.tsx (toggle exists, calls missing)

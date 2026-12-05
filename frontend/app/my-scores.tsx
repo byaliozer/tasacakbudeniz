@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@react-native-vector-icons/ionicons';
 import { getPlayerStats, getUsername, getLocalMixedBestScore, getEpisodes, PlayerStats, Episode } from '../src/services/api';
 import { ConnectionError } from '../src/components/ConnectionError';
 import { BannerAd } from '../src/components/BannerAd';

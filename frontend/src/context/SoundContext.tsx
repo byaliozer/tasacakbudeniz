@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
 import { Platform } from 'react-native';
-import { Audio } from 'expo-av';
+import { createAudioPlayer, setAudioModeAsync, AudioPlayer } from 'expo-audio';
 
 interface SoundContextType {
   isMuted: boolean;
@@ -17,7 +17,7 @@ const SoundContext = createContext<SoundContextType | undefined>(undefined);
 export function SoundProvider({ children }: { children: React.ReactNode }) {
   const [isMuted, setIsMuted] = useState(false);
   const [isReady, setIsReady] = useState(false);
-  const soundsRef = useRef<{ [key: string]: Audio.Sound | null }>({});
+  const soundsRef = useRef<{ [key: string]: AudioPlayer }>({});
   
   // Web Audio API context (for web only)
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -27,11 +27,10 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     const init = async () => {
       if (Platform.OS !== 'web') {
         try {
-          await Audio.setAudioModeAsync({
-            allowsRecordingIOS: false,
-            playsInSilentModeIOS: true,
-            staysActiveInBackground: false,
-            shouldDuckAndroid: true,
+          await setAudioModeAsync({
+            playsInSilentMode: true,
+            shouldPlayInBackground: false,
+            interruptionMode: 'duckOthers',
           });
           console.log('[Sound] Audio mode set successfully');
         } catch (e) {
@@ -44,9 +43,8 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       // Cleanup
-      Object.values(soundsRef.current).forEach(sound => {
-        if (sound) sound.unloadAsync().catch(() => {});
-      });
+      Object.values(soundsRef.current).forEach(player => player.remove());
+      soundsRef.current = {};
     };
   }, []);
 
@@ -87,38 +85,23 @@ export function SoundProvider({ children }: { children: React.ReactNode }) {
     });
   }, [isMuted, getAudioContext]);
 
-  // Play sound using expo-av (for native)
-  const playNativeBeep = useCallback(async (frequency: number, durationMs: number, soundKey: string) => {
+  // Play sound using expo-audio (for native). One player per sound, created on first use and replayed.
+  const playNativeBeep = useCallback((frequency: number, durationMs: number, soundKey: string) => {
     if (isMuted || !isReady || Platform.OS === 'web') return;
-    
-    try {
-      // Unload previous sound if exists
-      if (soundsRef.current[soundKey]) {
-        await soundsRef.current[soundKey]?.unloadAsync();
-      }
 
-      // Create a simple audio buffer with beep
-      const sampleRate = 44100;
-      const numSamples = Math.floor(sampleRate * (durationMs / 1000));
-      
-      // Generate WAV header + audio data
-      const wavBuffer = generateWavBuffer(frequency, numSamples, sampleRate);
-      const base64 = arrayBufferToBase64(wavBuffer);
-      
-      const { sound } = await Audio.Sound.createAsync(
-        { uri: `data:audio/wav;base64,${base64}` },
-        { shouldPlay: true, volume: 0.5 }
-      );
-      
-      soundsRef.current[soundKey] = sound;
-      
-      // Auto cleanup after playing
-      sound.setOnPlaybackStatusUpdate((status) => {
-        if (status.isLoaded && status.didJustFinish) {
-          sound.unloadAsync().catch(() => {});
-          soundsRef.current[soundKey] = null;
-        }
-      });
+    try {
+      let player = soundsRef.current[soundKey];
+      if (!player) {
+        const sampleRate = 44100;
+        const numSamples = Math.floor(sampleRate * (durationMs / 1000));
+        const base64 = arrayBufferToBase64(generateWavBuffer(frequency, numSamples, sampleRate));
+        player = createAudioPlayer({ uri: `data:audio/wav;base64,${base64}` });
+        player.volume = 0.5;
+        soundsRef.current[soundKey] = player;
+      } else {
+        player.seekTo(0);
+      }
+      player.play();
     } catch (error) {
       console.warn('[Sound] Native sound error:', error);
     }
