@@ -1,5 +1,6 @@
 from fastapi import FastAPI, APIRouter, HTTPException
 from starlette.middleware.cors import CORSMiddleware
+import asyncio
 import logging
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Any
@@ -457,6 +458,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+async def sheet_sync_loop():
+    """Keeps the game content equal to the Google Sheet."""
+    while True:
+        try:
+            await content.sync_from_sheet()
+        except Exception:
+            logger.exception("Sheet sync crashed")
+        await asyncio.sleep(content.SYNC_INTERVAL_SECONDS)
+
 @app.on_event("startup")
 async def startup_db_client():
     logger.info("Starting up - connecting to MongoDB")
@@ -464,6 +474,8 @@ async def startup_db_client():
     await db.questions.create_index("episode_id")
     await content.seed_if_empty()
     await admin.seed_admin()
+    if content.SHEET_ID:
+        app.state.sheet_sync = asyncio.create_task(sheet_sync_loop())
     # Create indexes
     await db.episode_scores.create_index([("player_name", 1), ("episode_id", 1)], unique=True)
     await db.episode_scores.create_index([("episode_id", 1), ("score", -1)])

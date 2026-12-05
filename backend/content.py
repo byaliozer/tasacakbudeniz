@@ -1,15 +1,22 @@
 """Episode / question storage and Excel parsing (sheets: Bolumler, Sorular)."""
 import io
+import logging
+import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from itertools import islice
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import httpx
 from openpyxl import load_workbook
 
 from database import db
 
+logger = logging.getLogger(__name__)
+
+SHEET_ID = os.environ.get("GOOGLE_SHEET_ID", "")
+SYNC_INTERVAL_SECONDS = 120
 SEED_FILE = Path(__file__).parent / "seed_questions.xlsx"
 OPTION_KEYS = ["A", "B", "C", "D"]
 DIFFICULTY_POINTS = {"kolay": 10, "orta": 20, "zor": 50}
@@ -152,3 +159,75 @@ async def seed_if_empty():
     parsed = parse_workbook(SEED_FILE.read_bytes())
     for episode in parsed["episodes"]:
         await replace_episode(episode)
+
+
+def comparable(questions: List[Dict]) -> List:
+    return sorted(
+        (q["id"], q["text"], tuple(sorted(q["options"].items())), q["correct_answer"], q["difficulty"], q["points"])
+        for q in questions
+    )
+
+
+async def episode_state(parsed_episode: Dict, live: Optional[Dict]) -> str:
+    """'new', 'changed' or 'same' compared with what is live."""
+    if live is None:
+        return "new"
+    same_meta = all(live.get(k) == parsed_episode[k] for k in ("name", "is_locked", "description"))
+    same_questions = comparable(await get_questions([parsed_episode["id"]])) == comparable(parsed_episode["questions"])
+    return "same" if same_meta and same_questions else "changed"
+
+
+async def sync_from_sheet() -> Dict:
+    """Download the Google Sheet and publish every episode that changed.
+    Episodes with broken rows keep their previous live version until the sheet is fixed."""
+    now = datetime.utcnow()
+    # Only one server instance syncs at a time
+    lock = await db.sync_state.find_one_and_update(
+        {"_id": "sheet", "$or": [{"locked_until": None}, {"locked_until": {"$lt": now}}]},
+        {"$set": {"locked_until": now + timedelta(seconds=90)}},
+    )
+    if lock is None:
+        if await db.sync_state.find_one({"_id": "sheet"}):
+            return {"ok": False, "message": "Eşitleme zaten sürüyor"}
+        await db.sync_state.update_one(
+            {"_id": "sheet"}, {"$setOnInsert": {"locked_until": now + timedelta(seconds=90)}}, upsert=True
+        )
+
+    result: Dict = {"ok": False, "checked_at": now, "published": [], "skipped": [], "errors": [], "message": ""}
+    try:
+        url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/export?format=xlsx"
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True) as http:
+            response = await http.get(url)
+        if response.status_code != 200 or "spreadsheetml" not in response.headers.get("content-type", ""):
+            raise ValueError("Google Tablosu okunamadı (paylaşım 'bağlantıya sahip herkes görüntüleyebilir' olmalı)")
+        parsed = parse_workbook(response.content)
+        if not parsed["episodes"]:
+            raise ValueError("Tabloda hiç bölüm bulunamadı")
+
+        live = {e["id"]: e for e in await get_episodes()}
+        result["errors"] = list(parsed["errors"])
+        for episode in parsed["episodes"]:
+            if episode["errors"]:
+                result["skipped"].append(episode["id"])
+                result["errors"] += [f"{episode['id']}. bölüm: {e}" for e in episode["errors"]]
+            elif await episode_state(episode, live.get(episode["id"])) != "same":
+                await replace_episode(episode)
+                result["published"].append(episode["id"])
+        result["ok"] = True
+        if result["published"]:
+            logger.info("Sheet sync published episodes %s", result["published"])
+    except Exception as e:
+        result["message"] = str(e) if isinstance(e, ValueError) else "Google Tablosuna ulaşılamadı"
+        logger.warning("Sheet sync failed: %r", e)
+
+    update = {**result, "locked_until": None}
+    if result["published"]:
+        update["last_published"] = result["published"]
+        update["last_published_at"] = now
+    await db.sync_state.update_one({"_id": "sheet"}, {"$set": update})
+    return result
+
+
+async def sync_status() -> Dict:
+    state = await db.sync_state.find_one({"_id": "sheet"}, {"_id": 0, "locked_until": 0}) or {}
+    return {**state, "sheet_id": SHEET_ID, "interval_seconds": SYNC_INTERVAL_SECONDS}

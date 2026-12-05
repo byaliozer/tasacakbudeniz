@@ -131,13 +131,6 @@ async def _parse_upload(file: UploadFile) -> dict:
         raise HTTPException(400, str(e))
 
 
-def _comparable(questions):
-    return sorted(
-        (q["id"], q["text"], tuple(sorted(q["options"].items())), q["correct_answer"], q["difficulty"], q["points"])
-        for q in questions
-    )
-
-
 @router.post("/preview")
 async def preview_excel(file: UploadFile = File(...), _: dict = Depends(require_admin)):
     """Parse the Excel and compare every episode with what is live. Nothing is saved."""
@@ -145,13 +138,7 @@ async def preview_excel(file: UploadFile = File(...), _: dict = Depends(require_
     live = {e["id"]: e for e in await content.get_episodes()}
     result = []
     for ep in parsed["episodes"]:
-        current = live.get(ep["id"])
-        if current is None:
-            state = "new"
-        else:
-            same_meta = all(current.get(k) == ep[k] for k in ("name", "is_locked", "description"))
-            same_questions = _comparable(await content.get_questions([ep["id"]])) == _comparable(ep["questions"])
-            state = "same" if same_meta and same_questions else "changed"
+        state = await content.episode_state(ep, live.get(ep["id"]))
         result.append({
             "id": ep["id"],
             "name": ep["name"],
@@ -200,3 +187,15 @@ async def set_episode_lock(episode_id: int, body: LockUpdate, _: Annotated[dict,
         raise HTTPException(400, "Sorusu olmayan bölüm açılamaz")
     await db.episodes.update_one({"id": episode_id}, {"$set": {"is_locked": body.is_locked}})
     return {"ok": True, "id": episode_id, "is_locked": body.is_locked}
+
+
+@router.get("/sync")
+async def get_sync_status(_: Annotated[dict, Depends(require_admin)]):
+    return await content.sync_status()
+
+
+@router.post("/sync")
+async def run_sync(_: Annotated[dict, Depends(require_admin)]):
+    """Read the Google Sheet right now instead of waiting for the next automatic check."""
+    await content.sync_from_sheet()
+    return await content.sync_status()

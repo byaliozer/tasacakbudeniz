@@ -20,6 +20,9 @@
 - Expo SDK 54 -> 58 (RN 0.88, React 19.3). expo-av -> expo-audio (SoundContext), @expo/vector-icons -> @react-native-vector-icons/ionicons, react-navigation pkgs removed, google-mobile-ads 17.5, compile/target SDK pins removed from app.json, package-lock.json removed (yarn only). expo-doctor 20/20, android prebuild OK. NOT verified on a real Android build (sounds, ads, notifications).
 - Main menu: Instagram box replaced by Splat & Paint promo image (opens https://splat-paint-emergent.emergentapps.tr/api/go).
 
+- Google Sheet auto-sync restored: backend/content.py sync_from_sheet() runs every 120s (GOOGLE_SHEET_ID in backend/.env), publishes changed episodes, skips episodes with broken rows, Mongo lock in db.sync_state. Admin page shows status + 'Şimdi Eşitle'. Sheet is source of truth (admin Excel upload / lock toggle get overwritten).
+- Interstitial: only on result screen open and on Liderlik button.
+
 ## Backlog
 - Verify local notifications on installed Android build
 - Vibration feedback in quiz.tsx (toggle exists, calls missing)

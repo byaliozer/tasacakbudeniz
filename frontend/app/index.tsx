@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@react-native-vector-icons/ionicons';
 import { BannerAd } from '../src/components/BannerAd';
+import { useAds } from '../src/context/AdContext';
 import { getEpisodes, getPlayerStats } from '../src/services/api';
 
 const { width } = Dimensions.get('window');
@@ -21,6 +22,7 @@ const SPLAT_PROMO_LINK = 'https://splat-paint-emergent.emergentapps.tr/api/go';
 
 export default function MainMenu() {
   const router = useRouter();
+  const { showInterstitial } = useAds();
   const [openEpisodeCount, setOpenEpisodeCount] = useState<number | null>(null);
   const [questionCount, setQuestionCount] = useState<number | null>(null);
   const [totalScore, setTotalScore] = useState<number>(0);
@@ -53,7 +55,8 @@ export default function MainMenu() {
     router.push('/my-scores');
   };
 
-  const handleLeaderboardPress = () => {
+  const handleLeaderboardPress = async () => {
+    await showInterstitial();
     router.push('/leaderboard');
   };
 

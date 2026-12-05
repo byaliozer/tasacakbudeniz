@@ -48,6 +48,15 @@
 
   <div id="panel" hidden>
     <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:8px">
+        <h2 style="margin:0">Google Tablosu (otomatik)</h2>
+        <button class="secondary small" id="syncBtn" data-testid="admin-sync-button">Şimdi Eşitle</button>
+      </div>
+      <p class="muted">Tabloya yazdıklarınız birkaç dakika içinde kendiliğinden oyuna yansır. Hatalı satırı olan bölüm, satır düzeltilene kadar eski haliyle kalır. Aşağıdaki Excel yüklemesi ve Kilitle/Aç düğmeleri kalıcı değildir: tablo farklıysa sonraki eşitlemede tablodaki hal geri gelir.</p>
+      <div id="sync" data-testid="admin-sync-status"></div>
+    </div>
+
+    <div class="card">
       <h2>Excel'den bölüm yayınla</h2>
       <p class="muted">Tüm bölümlerin olduğu Excel dosyasını seçin. Önce önizleme gösterilir; sadece işaretlediğiniz bölümler oyunda güncellenir.</p>
       <input id="file" type="file" accept=".xlsx,.xlsm" data-testid="admin-file-input">
@@ -108,7 +117,27 @@ $('login').onsubmit = async e => {
     $('login').hidden = true;
     $('panel').hidden = false;
     loadEpisodes();
+    loadSync();
   } catch { $('loginMsg').textContent = 'Sunucuya ulaşılamadı'; }
+};
+
+function showSync(st) {
+  const when = d => d ? new Date(d + 'Z').toLocaleString('tr-TR') : '-';
+  let html = `<p class="msg ${st.ok ? 'ok' : 'bad'}">${st.checked_at ? (st.ok ? 'Son kontrol başarılı: ' : 'Son kontrol başarısız: ') + when(st.checked_at) : 'Henüz kontrol edilmedi'}${st.message ? ' · ' + esc(st.message) : ''}</p>`;
+  if (st.last_published_at) html += `<p class="muted">Son yayınlanan: ${st.last_published.join(', ')}. bölüm (${when(st.last_published_at)})</p>`;
+  html += (st.errors || []).map(x => `<p class="err">${esc(x)}</p>`).join('');
+  $('sync').innerHTML = html;
+}
+
+async function loadSync() {
+  try { showSync(await api('/sync')); } catch (e) {}
+}
+
+$('syncBtn').onclick = async () => {
+  $('syncBtn').disabled = true;
+  try { showSync(await api('/sync', { method: 'POST' })); loadEpisodes(); }
+  catch (e) { if (e.message !== '401') alert(e.message); }
+  $('syncBtn').disabled = false;
 };
 
 $('logoutBtn').onclick = () => logout();
