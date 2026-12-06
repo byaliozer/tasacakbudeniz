@@ -14,7 +14,7 @@
 - frontend: src/services/api.ts (server calls + local scores), src/components/ConnectionError.tsx, app/leaderboard.tsx (restored), app/index.tsx (Skorlarım / Liderlik / Ayarlar)
 
 ## Other
-- AdMob ads, local notifications (expo-notifications; needs real Android build to verify), version 1.1.3 / versionCode 29.
+- AdMob ads, local notifications (expo-notifications; needs real Android build to verify), version 1.1.4 / versionCode 30. User builds AAB on own Expo account (EAS, Build from GitHub, production profile; eas.json production env points to https://quiz-offline-1.emergentapps.tr). app.plugin.js no longer writes android.defaults.buildfeatures.buildconfig (removed in AGP 9).
 
 ## Dec 2026 updates
 - Expo SDK 54 -> 58 (RN 0.88, React 19.3). expo-av -> expo-audio (SoundContext), @expo/vector-icons -> @react-native-vector-icons/ionicons, react-navigation pkgs removed, google-mobile-ads 17.5, compile/target SDK pins removed from app.json, package-lock.json removed (yarn only). expo-doctor 20/20, android prebuild OK. NOT verified on a real Android build (sounds, ads, notifications).

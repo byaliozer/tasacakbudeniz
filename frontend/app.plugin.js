@@ -1,6 +1,5 @@
 const {
   withAppBuildGradle,
-  withGradleProperties,
   withMainActivity,
   withMainApplication,
   withDangerousMod
@@ -51,26 +50,6 @@ const withBuildConfig = (config) => {
     console.log('[withBuildConfig] android/app/build.gradle modified successfully');
 
     return gradleConfig;
-  });
-
-  // 2. Add to gradle.properties as fallback
-  config = withGradleProperties(config, (propsConfig) => {
-    console.log('[withBuildConfig] Adding to gradle.properties...');
-
-    const existingProp = propsConfig.modResults.find(
-      (item) => item.key === 'android.defaults.buildfeatures.buildconfig'
-    );
-
-    if (!existingProp) {
-      propsConfig.modResults.push({
-        type: 'property',
-        key: 'android.defaults.buildfeatures.buildconfig',
-        value: 'true',
-      });
-      console.log('[withBuildConfig] gradle.properties updated');
-    }
-
-    return propsConfig;
   });
 
   // 3. Add BuildConfig import to MainActivity.kt

@@ -34,7 +34,7 @@
     "production": {
       "distribution": "store",
       "env": {
-        "EXPO_PUBLIC_BACKEND_URL": "https://quiz-offline-1.preview.emergentagent.com"
+        "EXPO_PUBLIC_BACKEND_URL": "https://quiz-offline-1.emergentapps.tr"
       },
       "android": {
         "buildType": "app-bundle",

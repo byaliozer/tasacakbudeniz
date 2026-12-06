@@ -169,7 +169,7 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.version}>Versiyon 1.1.3</Text>
+        <Text style={styles.version}>Versiyon 1.1.4</Text>
       </View>
     </SafeAreaView>
   );
