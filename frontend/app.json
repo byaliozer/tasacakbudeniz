@@ -2,7 +2,7 @@
   "expo": {
     "name": "Taşacak Bu Deniz",
     "slug": "tasacakbudeniz",
-    "version": "1.1.4",
+    "version": "1.1.5",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "tasacakbudeniz",
@@ -49,7 +49,7 @@
     },
     "android": {
       "package": "com.busegame.tasacakbudeniz",
-      "versionCode": 30,
+      "versionCode": 31,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#1CB0F6"
@@ -73,7 +73,8 @@
         {
           "android": {
             "usesCleartextTraffic": true,
-            "enableBuildConfigGeneration": true
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false
           }
         }
       ],
@@ -120,5 +121,9 @@
     "runtimeVersion": {
       "policy": "appVersion"
     }
+  },
+  "react-native-google-mobile-ads": {
+    "android_app_id": "ca-app-pub-9873123247401502~2062931178",
+    "ios_app_id": "ca-app-pub-9873123247401502~9165449979"
   }
 }
